@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { isBeforeOpeningDay } from "../../src/lib/opening";
 import { expectedMenu } from "./expected-menu";
 
 // The snapshot plus every later menu change: see expected-menu.ts.
@@ -7,7 +8,10 @@ const menu = expectedMenu();
 test("menu shows the shop, opening banner and live open/closed status", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1, name: "The Jacket Club SR1" })).toBeVisible();
-  await expect(page.getByTestId("opening-banner")).toHaveText("Ordering opens 10 December");
+  // The banner shows until opening day and is gone from 10 December, so the checks stay green on and after that day.
+  const banner = page.getByTestId("opening-banner");
+  if (isBeforeOpeningDay(new Date())) await expect(banner).toHaveText("Ordering opens 10 December");
+  else await expect(banner).toHaveCount(0);
   await expect(page.getByTestId("open-status")).toHaveText(/^(Open now · closes \d\d:\d\d|Closed · opens .+)$/);
   await expect(page.getByRole("radio", { name: "Collect" })).toHaveAttribute("aria-checked", "true");
 });
