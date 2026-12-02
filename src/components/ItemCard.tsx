@@ -3,13 +3,13 @@ import { formatPence } from "@/lib/money";
 import type { MenuItem } from "@/lib/menu";
 import { OpenItemButton } from "./OpenItemButton";
 
-/** The item's photo, or its initials until a photo is added in admin. */
+/** The item's photo (its alt text is the item name, for screen readers and search engines), or its initials until a photo is added in admin. */
 function ItemPhoto({ name, url, size }: { name: string; url: string | null; size: "sm" | "lg" }) {
   if (url) {
     return (
       <Image
         src={url}
-        alt=""
+        alt={name}
         width={size === "lg" ? 320 : 160}
         height={size === "lg" ? 224 : 160}
         sizes={size === "lg" ? "160px" : "80px"}
