@@ -1,9 +1,8 @@
 import "server-only";
 import { buildReceipt } from "../receipt";
 import { adminClient } from "./admin";
+import { emailConfigured, sendEmail } from "./email";
 import { orderById } from "./orders";
-
-const FROM = () => process.env.RECEIPT_FROM ?? "The Jacket Club SR1 <info@thejacketclubsr1.com>";
 
 export type SendResult = "sent" | "already_sent" | "no_email" | "not_configured" | "failed";
 
@@ -12,8 +11,7 @@ export type SendResult = "sent" | "already_sent" | "no_email" | "not_configured"
  * so the thank-you page and the Stripe webhook can both call this safely.
  */
 export async function sendReceiptOnce(orderId: string, siteUrl: string): Promise<SendResult> {
-  const key = process.env.RESEND_API_KEY;
-  if (!key) return "not_configured";
+  if (!emailConfigured()) return "not_configured";
   const order = await orderById(orderId);
   if (!order) return "failed";
   const email = order.customers?.email;
@@ -29,18 +27,12 @@ export async function sendReceiptOnce(orderId: string, siteUrl: string): Promise
   if (!claimed || claimed.length === 0) return "already_sent";
 
   const { subject, html, text } = buildReceipt(order, `${siteUrl}/order/${order.access_token}`);
-  try {
-    const res = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", "Idempotency-Key": `receipt-${orderId}` },
-      body: JSON.stringify({ from: FROM(), to: [email], reply_to: "info@thejacketclubsr1.com", subject, html, text }),
-    });
-    if (!res.ok) throw new Error(`Resend ${res.status}`);
-    return "sent";
-  } catch {
+  const ok = await sendEmail({ to: email, subject, html, text, idempotencyKey: `receipt-${orderId}` });
+  if (!ok) {
     await db.from("orders").update({ receipt_sent_at: null }).eq("id", orderId); // let a later call retry
     return "failed";
   }
+  return "sent";
 }
 
 /**
@@ -48,22 +40,19 @@ export async function sendReceiptOnce(orderId: string, siteUrl: string): Promise
  * At most one resend per order per 10 minutes (Resend drops repeats with the same idempotency key).
  */
 export async function resendReceipt(orderId: string, siteUrl: string): Promise<Exclude<SendResult, "already_sent">> {
-  const key = process.env.RESEND_API_KEY;
-  if (!key) return "not_configured";
+  if (!emailConfigured()) return "not_configured";
   const order = await orderById(orderId);
   if (!order) return "failed";
   const email = order.customers?.email;
   if (!email) return "no_email";
   const { subject, html, text } = buildReceipt(order, `${siteUrl}/order/${order.access_token}`);
   const window10 = Math.floor(Date.now() / 600_000);
-  try {
-    const res = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", "Idempotency-Key": `receipt-resend-${orderId}-${window10}` },
-      body: JSON.stringify({ from: FROM(), to: [email], reply_to: "info@thejacketclubsr1.com", subject: `Copy: ${subject}`, html, text }),
-    });
-    return res.ok ? "sent" : "failed";
-  } catch {
-    return "failed";
-  }
+  const ok = await sendEmail({
+    to: email,
+    subject: `Copy: ${subject}`,
+    html,
+    text,
+    idempotencyKey: `receipt-resend-${orderId}-${window10}`,
+  });
+  return ok ? "sent" : "failed";
 }

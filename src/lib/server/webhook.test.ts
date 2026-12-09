@@ -46,4 +46,29 @@ describe("Stripe webhook", () => {
     expect(await handleStripeWebhook(other, sign(other), { secret: SECRET, constructEvent, fulfil })).toEqual({ status: 200, message: "Ignored" });
     expect(fulfil).not.toHaveBeenCalled();
   });
+
+  it("syncs charge.refunded and retries on failure, and reports charge.dispute.created", async () => {
+    const refundBody = JSON.stringify({ id: "evt_3", object: "event", type: "charge.refunded", data: { object: { id: "ch_1", payment_intent: "pi_1" } } });
+    const onChargeRefunded = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: true, message: "Synced 1 refund(s)" })
+      .mockResolvedValueOnce({ ok: false, message: "db error" });
+    const fulfil = vi.fn();
+    expect(await handleStripeWebhook(refundBody, sign(refundBody), { secret: SECRET, constructEvent, fulfil, onChargeRefunded })).toEqual({
+      status: 200,
+      message: "Synced 1 refund(s)",
+    });
+    expect(await handleStripeWebhook(refundBody, sign(refundBody), { secret: SECRET, constructEvent, fulfil, onChargeRefunded })).toEqual({
+      status: 500,
+      message: "db error",
+    });
+
+    const disputeBody = JSON.stringify({ id: "evt_4", object: "event", type: "charge.dispute.created", data: { object: { id: "dp_1", amount: 850 } } });
+    const onDisputeCreated = vi.fn().mockResolvedValue(undefined);
+    expect(await handleStripeWebhook(disputeBody, sign(disputeBody), { secret: SECRET, constructEvent, fulfil, onDisputeCreated })).toEqual({
+      status: 200,
+      message: "Dispute recorded",
+    });
+    expect(onDisputeCreated).toHaveBeenCalledWith(expect.objectContaining({ id: "dp_1" }));
+  });
 });
