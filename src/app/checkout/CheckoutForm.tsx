@@ -67,7 +67,22 @@ export function CheckoutForm({ slots, deliverySlots, shopId }: { slots: Slot[]; 
   const lines = basket?.lines;
   useEffect(() => {
     if (!basket?.ready || !lines) return;
-    priceBasketOnServer(lines).then((r) => r.ok && setPriced(r.basket));
+    let cancelled = false;
+    priceBasketOnServer(lines)
+      .then((r) => {
+        if (cancelled) return;
+        if (r.ok) {
+          setPriced(r.basket);
+        } else {
+          setMessage("We couldn't check the latest prices. Please refresh and try again.");
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setMessage("We couldn't check the latest prices. Please refresh and try again.");
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [basket?.ready, lines]);
 
   const tableToken = basket?.orderType === "table" ? basket.table?.token : undefined;
@@ -76,7 +91,17 @@ export function CheckoutForm({ slots, deliverySlots, shopId }: { slots: Slot[]; 
       setCredit(0);
       return;
     }
-    tableDepositPreview(tableToken, lines).then(setCredit);
+    let cancelled = false;
+    tableDepositPreview(tableToken, lines)
+      .then((v) => {
+        if (!cancelled) setCredit(v);
+      })
+      .catch(() => {
+        if (!cancelled) setCredit(0);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [tableToken, lines]);
 
   useEffect(() => {
@@ -229,13 +254,13 @@ export function CheckoutForm({ slots, deliverySlots, shopId }: { slots: Slot[]; 
           <p data-testid="sign-in-prompt" className="text-sm"><Link href="/account" className="font-bold underline">Sign in</Link> to fill this in for you and keep your orders together. Or just carry on as a guest.</p>
         )}
         <Field id="name" label="Name" error={errors.name}>
-          <input id="name" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} className={inputClass} aria-invalid={!!errors.name} />
+          <input id="name" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} className={inputClass} aria-invalid={!!errors.name} aria-describedby={errors.name ? "name-error" : undefined} />
         </Field>
         <Field id="phone" label="Mobile number" error={errors.phone}>
-          <input id="phone" type="tel" autoComplete="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} className={inputClass} aria-invalid={!!errors.phone} />
+          <input id="phone" type="tel" autoComplete="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} className={inputClass} aria-invalid={!!errors.phone} aria-describedby={errors.phone ? "phone-error" : undefined} />
         </Field>
         <Field id="email" label="Email for your receipt (optional)" error={errors.email}>
-          <input id="email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} className={inputClass} aria-invalid={!!errors.email} />
+          <input id="email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} className={inputClass} aria-invalid={!!errors.email} aria-describedby={errors.email ? "email-error" : undefined} />
         </Field>
       </section>
 

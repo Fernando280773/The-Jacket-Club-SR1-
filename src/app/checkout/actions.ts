@@ -15,6 +15,8 @@ import { deliverySlots, milesText } from "@/lib/delivery";
 import { depositForTable } from "@/lib/server/bookings";
 import { quoteForAddress } from "@/lib/server/delivery";
 import { formatPence } from "@/lib/money";
+import { allowServerAction } from "@/lib/server/rate-limit";
+import { siteOriginFromHeaders } from "@/lib/server/site-origin";
 import { tableForToken } from "@/lib/server/tables";
 
 export type StartCheckoutInput = {
@@ -40,6 +42,9 @@ export type StartCheckoutResult = { ok: true; url: string } | { ok: false; error
  * Nothing becomes an order until Stripe confirms payment (see fulfilSession).
  */
 export async function startCheckout(input: StartCheckoutInput): Promise<StartCheckoutResult> {
+  if (!(await allowServerAction("checkout", { limit: 10, windowMs: 10 * 60_000 }))) {
+    return { ok: false, error: "Too many checkout attempts. Please wait a few minutes and try again." };
+  }
   const now = new Date();
   const staffTest = await staffTestActive();
   if (!orderingOpen(now, true, staffTest)) return { ok: false, error: "Ordering opens on 10 December." };
@@ -147,7 +152,7 @@ export async function startCheckout(input: StartCheckoutInput): Promise<StartChe
   }
 
   const h = await headers();
-  const origin = `${h.get("x-forwarded-proto") ?? "https"}://${h.get("x-forwarded-host") ?? h.get("host")}`;
+  const origin = siteOriginFromHeaders(h);
   const metadata = {
     basket_id: savedBasket.id,
     order_type: input.orderType,

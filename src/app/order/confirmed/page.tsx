@@ -6,6 +6,7 @@ import { RememberOrder } from "@/components/YourOrderBar";
 import { fulfilSession } from "@/lib/server/fulfil";
 import { orderById } from "@/lib/server/orders";
 import { sendReceiptOnce } from "@/lib/server/receipt-email";
+import { siteOriginFromHeaders } from "@/lib/server/site-origin";
 import { AccountPrompt } from "./AccountPrompt";
 import { ClearBasket } from "./ClearBasket";
 
@@ -37,7 +38,7 @@ export default async function OrderConfirmedPage({ searchParams }: { searchParam
   }
 
   const h = await headers();
-  const origin = `${h.get("x-forwarded-proto") ?? "https"}://${h.get("x-forwarded-host") ?? h.get("host")}`;
+  const origin = siteOriginFromHeaders(h);
   await sendReceiptOnce(result.orderId, origin);
   const order = await orderById(result.orderId);
 
