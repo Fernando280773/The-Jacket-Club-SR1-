@@ -42,7 +42,9 @@ export type StartCheckoutResult = { ok: true; url: string } | { ok: false; error
  * Nothing becomes an order until Stripe confirms payment (see fulfilSession).
  */
 export async function startCheckout(input: StartCheckoutInput): Promise<StartCheckoutResult> {
-  if (!(await allowServerAction("checkout", { limit: 10, windowMs: 10 * 60_000 }))) {
+  // Everyone ordering at a table on the shop wifi shares one address, so this limit is set well
+  // above a full dining room. It only stops a script hammering checkout.
+  if (!(await allowServerAction("checkout", { limit: 60, windowMs: 10 * 60_000 }))) {
     return { ok: false, error: "Too many checkout attempts. Please wait a few minutes and try again." };
   }
   const now = new Date();

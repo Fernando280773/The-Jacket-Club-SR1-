@@ -28,7 +28,7 @@ export type StartBookingResult = { ok: true; url: string } | { ok: false; error:
 
 /** Holds the tables, then opens Stripe's page for the deposit. The booking is confirmed only when Stripe says it's paid. */
 export async function startBooking(input: StartBookingInput): Promise<StartBookingResult> {
-  if (!(await allowServerAction("booking", { limit: 6, windowMs: 10 * 60_000 }))) {
+  if (!(await allowServerAction("booking", { limit: 30, windowMs: 10 * 60_000 }))) {
     return { ok: false, error: "Too many booking attempts. Please wait a few minutes and try again." };
   }
   if (!orderingOpen(new Date(), true, await staffTestActive())) return { ok: false, error: "Bookings open on 10 December." };

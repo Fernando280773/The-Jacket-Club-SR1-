@@ -12,6 +12,7 @@ type RateLimitOptions = {
 
 const buckets = new Map<string, number[]>();
 const MAX_KEYS = 2_000;
+let warnedNoIp = false;
 
 /** Extracts the client IP set by nginx (x-real-ip or first x-forwarded-for hop). */
 export function clientIpFromHeaders(h: Pick<Headers, "get">): string {
@@ -59,6 +60,15 @@ export async function allowServerAction(bucket: string, opts: Omit<RateLimitOpti
     ip = clientIpFromHeaders(await headers());
   } catch {
     // Outside a request context (e.g. direct unit test call): allow.
+    return true;
+  }
+  // No address from nginx: counting every visitor as one caller would lock real customers out,
+  // so let the request through and say so in the server log.
+  if (ip === "unknown") {
+    if (!warnedNoIp) {
+      warnedNoIp = true;
+      console.warn("Rate limit skipped: no x-real-ip or x-forwarded-for header. Check the nginx proxy settings.");
+    }
     return true;
   }
   return takeRateLimit(bucket, ip, opts);
