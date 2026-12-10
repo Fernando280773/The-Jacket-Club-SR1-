@@ -37,6 +37,9 @@ type Detail = {
   delivery_fee_pence: number;
   deposit_credit_pence: number;
   total_pence: number;
+  paid_pence?: number;
+  refunded_pence?: number;
+  payment_status?: string | null;
   owner: boolean;
   customer_name: string | null;
   phone: string | null;
@@ -46,6 +49,7 @@ type Detail = {
   events: { from_status: OrderStatus | null; to_status: OrderStatus; at: string; staff: string | null }[];
   delivery: { address: string; postcode: string; note: string | null; distance_miles: number; driver: string | null; picked_up_at: string | null; delivered_at: string | null } | null;
   issues: { kind: string; item_names: string[]; note: string | null; action: string; refund_pence: number; staff: string | null; at: string }[];
+  refunds?: { amount_pence: number; reason: string | null; at: string }[];
 };
 
 const TYPE_WORDS: Record<OrderType, string> = { collect: "Collect", table: "Table", delivery: "Delivery" };
@@ -229,6 +233,7 @@ function OrderDetail({ orderId, onBack }: { orderId: string; onBack: () => void 
   const [d, setD] = useState<Detail | null>(null);
   const [error, setError] = useState("");
   const [reporting, setReporting] = useState(false);
+  const [refunding, setRefunding] = useState(false);
   const [notice, setNotice] = useState("");
   const [sending, setSending] = useState(false);
 
@@ -313,9 +318,60 @@ function OrderDetail({ orderId, onBack }: { orderId: string; onBack: () => void 
                 </>
               )}
               <dt className="font-bold">Paid</dt>
-              <dd className="font-bold">{formatPence(d.total_pence)}</dd>
+              <dd className="font-bold">{formatPence(d.paid_pence ?? d.total_pence)}</dd>
+              {(d.refunded_pence ?? 0) > 0 && (
+                <>
+                  <dt className="font-bold text-red-700">Refunded</dt>
+                  <dd className="font-bold text-red-700">−{formatPence(d.refunded_pence ?? 0)}</dd>
+                </>
+              )}
             </dl>
           </section>
+
+          {(d.owner || (d.refunds && d.refunds.length > 0)) && !d.is_staff_test && (
+            <section aria-label="Stripe refunds" className="flex flex-col gap-2 rounded-2xl bg-white p-3 text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-bold">Stripe refunds</h3>
+                {d.owner && !refunding && (d.paid_pence ?? d.total_pence) - (d.refunded_pence ?? 0) > 0 && (
+                  <button
+                    type="button"
+                    data-testid="start-refund"
+                    onClick={() => setRefunding(true)}
+                    className="rounded-xl border-2 border-red-600 px-3 py-2 font-bold text-red-700"
+                  >
+                    Refund via Stripe
+                  </button>
+                )}
+              </div>
+              {(!d.refunds || d.refunds.length === 0) && !refunding && <p className="text-club-muted">No refunds issued.</p>}
+              {d.refunds && d.refunds.length > 0 && (
+                <ul className="flex flex-col gap-2">
+                  {d.refunds.map((r, i) => (
+                    <li key={i} data-testid="stripe-refund" className="rounded-lg bg-red-50 px-2 py-1">
+                      <p className="font-bold text-red-700">Refunded {formatPence(r.amount_pence)}</p>
+                      {r.reason && <p>{r.reason}</p>}
+                      <p className="text-club-muted">
+                        {ukDay(r.at)} {ukTime(r.at)}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {d.owner && refunding && (
+                <RefundForm
+                  orderId={d.id}
+                  remainingPence={(d.paid_pence ?? d.total_pence) - (d.refunded_pence ?? 0)}
+                  onDone={async (msg) => {
+                    setRefunding(false);
+                    if (msg) {
+                      setNotice(msg);
+                      await load();
+                    }
+                  }}
+                />
+              )}
+            </section>
+          )}
 
           {d.delivery && (
             <section aria-label="Delivery" className="rounded-2xl bg-white p-3 text-sm">
@@ -496,6 +552,131 @@ function ReportForm({ orderId, itemNames, totalPence, onDone }: { orderId: strin
         <button type="button" data-testid="save-issue" disabled={saving} onClick={save} className="flex-1 rounded-xl bg-red-600 px-3 py-2 font-bold text-white disabled:opacity-50">
           Save problem
         </button>
+      </div>
+    </div>
+  );
+}
+
+function RefundForm({ orderId, remainingPence, onDone }: { orderId: string; remainingPence: number; onDone: (notice: string | null) => void }) {
+  const [mode, setMode] = useState<"full" | "partial">("full");
+  const [partial, setPartial] = useState("");
+  const [reason, setReason] = useState("");
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const amountPence = mode === "full" ? remainingPence : poundsToPence(partial);
+
+  const validate = () => {
+    setError("");
+    if (amountPence === null || amountPence < 1) {
+      setError("Enter a refund amount in pounds, like 3.50.");
+      return false;
+    }
+    if (amountPence > remainingPence) {
+      setError(`Can't refund more than ${formatPence(remainingPence)}.`);
+      return false;
+    }
+    return true;
+  };
+
+  const send = async () => {
+    if (!validate() || amountPence === null) return;
+    setBusy(true);
+    setError("");
+    try {
+      const { data } = await staffClient().auth.getSession();
+      const res = await fetch("/api/staff/refund", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${data.session?.access_token ?? ""}` },
+        body: JSON.stringify({ orderId, amountPence, reason: reason.trim() }),
+      });
+      const j = (await res.json().catch(() => ({ ok: false, error: "Couldn't reach the server." }))) as {
+        ok?: boolean;
+        refundedPence?: number;
+        emailSent?: boolean;
+        error?: string;
+      };
+      if (!res.ok || !j.ok) {
+        setError(j.error ?? "Couldn't process that refund.");
+        setBusy(false);
+        setConfirming(false);
+        return;
+      }
+      onDone(`Refunded ${formatPence(j.refundedPence ?? amountPence)} via Stripe.${j.emailSent ? " Confirmation email sent." : ""}`);
+    } catch {
+      setError("Couldn't reach the server. Check the Wi-Fi and try again.");
+      setBusy(false);
+      setConfirming(false);
+    }
+  };
+
+  return (
+    <div data-testid="refund-form" className="flex flex-col gap-3 rounded-xl border-2 border-red-200 p-3">
+      <fieldset className="flex flex-wrap gap-2">
+        <legend className="mb-1 font-bold">How much to refund?</legend>
+        <label className={`cursor-pointer rounded-full border px-3 py-1.5 font-bold ${mode === "full" ? "border-red-600 bg-red-600 text-white" : "border-club-line"}`}>
+          <input type="radio" name="refund-mode" checked={mode === "full"} onChange={() => { setMode("full"); setConfirming(false); }} className="sr-only" />
+          Full ({formatPence(remainingPence)})
+        </label>
+        <label className={`cursor-pointer rounded-full border px-3 py-1.5 font-bold ${mode === "partial" ? "border-red-600 bg-red-600 text-white" : "border-club-line"}`}>
+          <input type="radio" name="refund-mode" checked={mode === "partial"} onChange={() => { setMode("partial"); setConfirming(false); }} className="sr-only" />
+          Partial amount
+        </label>
+      </fieldset>
+      {mode === "partial" && (
+        <label className="flex flex-col gap-1 font-bold">
+          Amount (£)
+          <input
+            data-testid="refund-amount"
+            inputMode="decimal"
+            value={partial}
+            onChange={(e) => { setPartial(e.target.value); setConfirming(false); }}
+            placeholder="e.g. 3.50"
+            className="rounded-xl border border-club-line px-3 py-2 font-normal"
+          />
+        </label>
+      )}
+      <label className="flex flex-col gap-1 font-bold">
+        Reason (optional — shown on customer email)
+        <input
+          data-testid="refund-reason"
+          maxLength={300}
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          placeholder="e.g. Missing item"
+          className="rounded-xl border border-club-line px-3 py-2 font-normal"
+        />
+      </label>
+      {error && (
+        <p role="alert" className="font-bold text-red-700">
+          {error}
+        </p>
+      )}
+      <div className="flex gap-2">
+        <button type="button" disabled={busy} onClick={() => onDone(null)} className="rounded-xl border border-club-line px-3 py-2 font-bold">
+          Cancel
+        </button>
+        {!confirming ? (
+          <button
+            type="button"
+            data-testid="review-refund"
+            onClick={() => validate() && setConfirming(true)}
+            className="flex-1 rounded-xl bg-red-600 px-3 py-2 font-bold text-white"
+          >
+            Refund {amountPence && amountPence > 0 ? formatPence(amountPence) : ""}
+          </button>
+        ) : (
+          <button
+            type="button"
+            data-testid="confirm-refund"
+            disabled={busy}
+            onClick={send}
+            className="flex-1 rounded-xl bg-red-700 px-3 py-2 font-bold text-white disabled:opacity-50"
+          >
+            {busy ? "Refunding…" : `Confirm Stripe refund of ${amountPence ? formatPence(amountPence) : ""}`}
+          </button>
+        )}
       </div>
     </div>
   );

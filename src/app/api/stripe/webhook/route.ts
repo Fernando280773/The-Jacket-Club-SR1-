@@ -2,6 +2,7 @@ import { siteOrigin } from "@/lib/server/site-origin";
 import { confirmBookingSession, expireBookingSession, releaseDepositForBasket, sendBookingEmailOnce } from "@/lib/server/bookings";
 import { fulfilSession } from "@/lib/server/fulfil";
 import { sendReceiptOnce } from "@/lib/server/receipt-email";
+import { reportDispute, syncChargeRefunded } from "@/lib/server/refunds";
 import { stripe } from "@/lib/server/stripe";
 import { handleStripeWebhook } from "@/lib/server/webhook";
 
@@ -26,6 +27,8 @@ export async function POST(req: Request) {
       if (result.ok) await sendReceiptOnce(result.orderId, siteOrigin(req));
       return result;
     },
+    onChargeRefunded: syncChargeRefunded,
+    onDisputeCreated: reportDispute,
     onSessionExpired: async (session) => {
       const m = session.metadata ?? {};
       if (m.kind === "booking" && m.booking_id) {
