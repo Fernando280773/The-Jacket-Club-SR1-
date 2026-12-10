@@ -15,11 +15,16 @@ function loadFonts(): Promise<Font[]> {
     readFile(join(process.cwd(), "assets/label/dm-sans-latin-400-normal.woff")),
     readFile(join(process.cwd(), "assets/label/dm-sans-latin-700-normal.woff")),
     readFile(join(process.cwd(), "assets/label/alfa-slab-one-latin-400-normal.woff")),
-  ]).then(([regular, bold, display]) => [
-    { name: "Body", data: regular, weight: 400, style: "normal" },
-    { name: "Body", data: bold, weight: 700, style: "normal" },
-    { name: "Display", data: display, weight: 400, style: "normal" },
-  ]);
+  ])
+    .then(([regular, bold, display]) => [
+      { name: "Body", data: regular, weight: 400 as const, style: "normal" as const },
+      { name: "Body", data: bold, weight: 700 as const, style: "normal" as const },
+      { name: "Display", data: display, weight: 400 as const, style: "normal" as const },
+    ])
+    .catch((err) => {
+      fonts = null;
+      throw err;
+    });
   return fonts;
 }
 

@@ -15,6 +15,8 @@ import { deliverySlots, milesText } from "@/lib/delivery";
 import { claimDepositForTable, depositForTable, recordDepositCoupon, releaseDepositForBasket } from "@/lib/server/bookings";
 import { quoteForAddress } from "@/lib/server/delivery";
 import { formatPence } from "@/lib/money";
+import { allowServerAction } from "@/lib/server/rate-limit";
+import { siteOriginFromHeaders } from "@/lib/server/site-origin";
 import { tableForToken } from "@/lib/server/tables";
 
 export type StartCheckoutInput = {
@@ -40,6 +42,11 @@ export type StartCheckoutResult = { ok: true; url: string } | { ok: false; error
  * Nothing becomes an order until Stripe confirms payment (see fulfilSession).
  */
 export async function startCheckout(input: StartCheckoutInput): Promise<StartCheckoutResult> {
+  // Everyone ordering at a table on the shop wifi shares one address, so this limit is set well
+  // above a full dining room. It only stops a script hammering checkout.
+  if (!(await allowServerAction("checkout", { limit: 60, windowMs: 10 * 60_000 }))) {
+    return { ok: false, error: "Too many checkout attempts. Please wait a few minutes and try again." };
+  }
   const now = new Date();
   const staffTest = await staffTestActive();
   if (!orderingOpen(now, true, staffTest)) return { ok: false, error: "Ordering opens on 10 December." };
@@ -126,7 +133,7 @@ export async function startCheckout(input: StartCheckoutInput): Promise<StartChe
   }
 
   const h = await headers();
-  const origin = `${h.get("x-forwarded-proto") ?? "https"}://${h.get("x-forwarded-host") ?? h.get("host")}`;
+  const origin = siteOriginFromHeaders(h);
   let couponId: string | null = null;
   try {
     // A table booking's deposit comes off once, as a one-off Stripe discount.

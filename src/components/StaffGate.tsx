@@ -53,7 +53,13 @@ export function StaffGate({ title, roles, children }: { title: string; roles: St
         <h1 data-testid="not-staff" className="font-display text-2xl text-club-green">
           This login can&apos;t open this page
         </h1>
-        <p>{roles.includes("kitchen") ? "Ask the owner to add you as kitchen staff." : "Only the owner's login can open admin."}</p>
+        <p>
+          {roles.includes("driver") && !roles.includes("owner")
+            ? "Ask the owner to add you as a driver."
+            : roles.includes("kitchen")
+              ? "Ask the owner to add you as kitchen staff."
+              : "Only the owner's login can open admin."}
+        </p>
         <SignOut />
       </Centre>
     );

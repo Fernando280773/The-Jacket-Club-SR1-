@@ -99,20 +99,32 @@ export function BasketProvider({ menu, children }: { menu: Pick<Menu, "categorie
     });
   }, []);
 
-  const value: BasketContextValue = {
-    ...state,
-    ready,
-    pricing,
-    deliveryMinPence: menu.deliveryMinPence,
-    setOrderType: (orderType) => setState((s) => ({ ...s, orderType })),
-    setDelivery: (delivery) => setState((s) => ({ ...s, delivery })),
-    addLine,
-    setQuantity: (id, quantity) =>
+  const setOrderType = useCallback((orderType: OrderType) => setState((s) => ({ ...s, orderType })), []);
+  const setDelivery = useCallback((delivery: DeliveryRef | undefined) => setState((s) => ({ ...s, delivery })), []);
+  const setQuantity = useCallback(
+    (id: string, quantity: number) =>
       setState((s) => ({ ...s, lines: s.lines.map((l) => (l.id === id ? { ...l, quantity: Math.max(1, Math.min(MAX_QUANTITY, quantity)) } : l)) })),
-    removeLine: (id) => setState((s) => ({ ...s, lines: s.lines.filter((l) => l.id !== id) })),
-    clear: () => setState((s) => ({ ...s, lines: [] })),
-    openItem: setOpenCode,
-  };
+    [],
+  );
+  const removeLine = useCallback((id: string) => setState((s) => ({ ...s, lines: s.lines.filter((l) => l.id !== id) })), []);
+  const clear = useCallback(() => setState((s) => ({ ...s, lines: [] })), []);
+
+  const value = useMemo<BasketContextValue>(
+    () => ({
+      ...state,
+      ready,
+      pricing,
+      deliveryMinPence: menu.deliveryMinPence,
+      setOrderType,
+      setDelivery,
+      addLine,
+      setQuantity,
+      removeLine,
+      clear,
+      openItem: setOpenCode,
+    }),
+    [state, ready, pricing, menu.deliveryMinPence, setOrderType, setDelivery, addLine, setQuantity, removeLine, clear],
+  );
 
   const openItem = openCode ? pricing.items[openCode] : undefined;
   return (
