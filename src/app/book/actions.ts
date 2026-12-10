@@ -6,6 +6,8 @@ import { checkDetails, normaliseUkMobile } from "@/lib/checkout";
 import { adminClient } from "@/lib/server/admin";
 import { cancelByCustomer, freeStartTimes, holdTables } from "@/lib/server/bookings";
 import { orderingOpen } from "@/lib/server/ordering";
+import { allowServerAction } from "@/lib/server/rate-limit";
+import { siteOriginFromHeaders } from "@/lib/server/site-origin";
 import { staffTestActive } from "@/lib/server/staff-test";
 import { paymentsConfigured, stripe } from "@/lib/server/stripe";
 
@@ -26,6 +28,9 @@ export type StartBookingResult = { ok: true; url: string } | { ok: false; error:
 
 /** Holds the tables, then opens Stripe's page for the deposit. The booking is confirmed only when Stripe says it's paid. */
 export async function startBooking(input: StartBookingInput): Promise<StartBookingResult> {
+  if (!(await allowServerAction("booking", { limit: 30, windowMs: 10 * 60_000 }))) {
+    return { ok: false, error: "Too many booking attempts. Please wait a few minutes and try again." };
+  }
   if (!orderingOpen(new Date(), true, await staffTestActive())) return { ok: false, error: "Bookings open on 10 December." };
   const details = { name: String(input.name ?? ""), phone: String(input.phone ?? ""), email: String(input.email ?? "") };
   const fieldErrors = checkDetails(details);
@@ -38,7 +43,7 @@ export async function startBooking(input: StartBookingInput): Promise<StartBooki
   if (!hold.ok) return { ok: false, error: hold.error };
 
   const h = await headers();
-  const origin = `${h.get("x-forwarded-proto") ?? "https"}://${h.get("x-forwarded-host") ?? h.get("host")}`;
+  const origin = siteOriginFromHeaders(h);
   try {
     const session = await stripe().checkout.sessions.create({
       mode: "payment",

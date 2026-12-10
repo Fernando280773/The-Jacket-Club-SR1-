@@ -1,5 +1,5 @@
 import { siteOrigin } from "@/lib/server/site-origin";
-import { confirmBookingSession, sendBookingEmailOnce } from "@/lib/server/bookings";
+import { confirmBookingSession, expireBookingSession, releaseDepositForBasket, sendBookingEmailOnce } from "@/lib/server/bookings";
 import { fulfilSession } from "@/lib/server/fulfil";
 import { sendReceiptOnce } from "@/lib/server/receipt-email";
 import { reportDispute, syncChargeRefunded } from "@/lib/server/refunds";
@@ -29,6 +29,16 @@ export async function POST(req: Request) {
     },
     onChargeRefunded: syncChargeRefunded,
     onDisputeCreated: reportDispute,
+    onSessionExpired: async (session) => {
+      const m = session.metadata ?? {};
+      if (m.kind === "booking" && m.booking_id) {
+        await expireBookingSession(m.booking_id);
+        return;
+      }
+      if (m.basket_id) {
+        await releaseDepositForBasket(m.basket_id, m.deposit_coupon_id || null);
+      }
+    },
   });
   return new Response(result.message, { status: result.status });
 }

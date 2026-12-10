@@ -63,6 +63,7 @@ export function KitchenBoard({ staff, signOut }: { staff: Staff; signOut: ReactN
   const [started, setStarted] = useState(false);
   const [now, setNow] = useState(() => new Date());
   const seen = useRef<Set<string> | null>(null);
+  const loadSeq = useRef(0);
   const audio = useRef<AudioContext | null>(null);
   const wakeLock = useRef<{ release: () => Promise<void> } | null>(null);
 
@@ -105,6 +106,7 @@ export function KitchenBoard({ staff, signOut }: { staff: Staff; signOut: ReactN
   }, [staff.shopId]);
 
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current;
     const { data, error } = await staffClient()
       .from("orders")
       .select(KITCHEN_SELECT)
@@ -112,6 +114,7 @@ export function KitchenBoard({ staff, signOut }: { staff: Staff; signOut: ReactN
       .or(`status.in.(${OPEN}),created_at.gte.${ukMidnight(new Date())}`)
       .order("number")
       .limit(300);
+    if (seq !== loadSeq.current) return;
     if (error) {
       setLoadOk(false);
       return;
@@ -187,9 +190,9 @@ export function KitchenBoard({ staff, signOut }: { staff: Staff; signOut: ReactN
   const startShift = () => {
     try {
       const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      audio.current = audio.current ?? new Ctx();
-      audio.current.resume();
-      beep(audio.current);
+      const ctx = audio.current ?? new Ctx();
+      audio.current = ctx;
+      void ctx.resume().then(() => beep(ctx)).catch(() => {});
     } catch {
       // no sound available on this device
     }
@@ -224,13 +227,13 @@ export function KitchenBoard({ staff, signOut }: { staff: Staff; signOut: ReactN
             {live ? "Live" : "Reconnecting…"}
           </span>
           <PrinterChip shopId={staff.shopId} />
-          <a href="/admin?tab=history" data-testid="history-link" className="rounded-xl bg-club-paper/10 px-3 py-1.5 font-bold">
+          <a href="/admin?tab=history" target="_blank" rel="noopener noreferrer" data-testid="history-link" className="rounded-xl bg-club-paper/10 px-3 py-1.5 font-bold">
             History
           </a>
-          <a href="/admin?tab=bookings" data-testid="bookings-link" className="rounded-xl bg-club-paper/10 px-3 py-1.5 font-bold">
+          <a href="/admin?tab=bookings" target="_blank" rel="noopener noreferrer" data-testid="bookings-link" className="rounded-xl bg-club-paper/10 px-3 py-1.5 font-bold">
             Bookings
           </a>
-          <a href="/admin?tab=stock" data-testid="sold-out-link" className="rounded-xl bg-club-butter px-3 py-1.5 font-bold text-club-ink">
+          <a href="/admin?tab=stock" target="_blank" rel="noopener noreferrer" data-testid="sold-out-link" className="rounded-xl bg-club-butter px-3 py-1.5 font-bold text-club-ink">
             Sold out
           </a>
           <span>{staff.name}</span>

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { headers } from "next/headers";
 import { BookingSummary } from "@/components/BookingSummary";
 import { confirmBookingSession, sendBookingEmailOnce } from "@/lib/server/bookings";
+import { siteOriginFromHeaders } from "@/lib/server/site-origin";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Table booked · The Jacket Club SR1", robots: { index: false } };
@@ -31,7 +32,7 @@ export default async function BookingConfirmedPage({ searchParams }: { searchPar
   }
 
   const h = await headers();
-  const origin = `${h.get("x-forwarded-proto") ?? "https"}://${h.get("x-forwarded-host") ?? h.get("host")}`;
+  const origin = siteOriginFromHeaders(h);
   await sendBookingEmailOnce(result.booking.id, origin);
   const b = result.booking;
 

@@ -270,20 +270,69 @@ export async function moveByStaff(bookingId: string, date: string, startIso: str
   return { ok: true, when: bookingWhen(slot.iso) };
 }
 
-/** A booking's unused deposit for an order placed now at this table (from 15 minutes before the slot to its end). */
+/** A booking's unused, unheld deposit for an order placed now at this table (from 15 minutes before the slot to its end). */
 export async function depositForTable(tableId: string, subtotalPence: number, now = new Date()): Promise<{ bookingId: string; creditPence: number } | null> {
   const soon = new Date(now.getTime() + 15 * 60_000).toISOString();
   const { data } = await adminClient()
     .from("booking_tables")
-    .select("booking_id, bookings!inner(status, deposit_pence, deposit_used_order_id)")
+    .select("booking_id, bookings!inner(status, deposit_pence, deposit_used_order_id, deposit_hold_until)")
     .eq("dining_table_id", tableId)
     .eq("is_active", true)
     .lte("starts_at", soon)
     .gt("ends_at", now.toISOString())
     .eq("bookings.status", "confirmed")
     .limit(1);
-  const row = data?.[0] as unknown as { booking_id: string; bookings: { deposit_pence: number; deposit_used_order_id: string | null } } | undefined;
+  const row = data?.[0] as unknown as
+    | { booking_id: string; bookings: { deposit_pence: number; deposit_used_order_id: string | null; deposit_hold_until: string | null } }
+    | undefined;
   if (!row) return null;
+  if (row.bookings.deposit_hold_until && new Date(row.bookings.deposit_hold_until).getTime() > now.getTime()) return null;
   const credit = depositCredit(row.bookings.deposit_pence, subtotalPence, !!row.bookings.deposit_used_order_id);
   return credit > 0 ? { bookingId: row.booking_id, creditPence: credit } : null;
+}
+
+/** Atomically claims a table's unused booking deposit for 15 minutes while Stripe Checkout is open. */
+export async function claimDepositForTable(
+  tableId: string,
+  basketId: string,
+  subtotalPence: number,
+  holdMinutes = 15,
+): Promise<{ bookingId: string; creditPence: number } | null> {
+  const { data, error } = await adminClient().rpc("claim_table_deposit", {
+    p_table_id: tableId,
+    p_basket_id: basketId,
+    p_subtotal_pence: subtotalPence,
+    p_hold_minutes: holdMinutes,
+  });
+  if (error) return null;
+  const row = (Array.isArray(data) ? data[0] : data) as { booking_id: string; credit_pence: number } | undefined;
+  return row && row.credit_pence > 0 ? { bookingId: row.booking_id, creditPence: row.credit_pence } : null;
+}
+
+/** Records the Stripe coupon created for a held deposit so it can be deleted if checkout expires. */
+export async function recordDepositCoupon(bookingId: string, basketId: string, couponId: string): Promise<void> {
+  await adminClient().rpc("set_deposit_hold_coupon", { p_booking_id: bookingId, p_basket_id: basketId, p_coupon_id: couponId });
+}
+
+/** Releases a held deposit (if checkout fails or expires) and deletes any unused one-off Stripe coupon. */
+export async function releaseDepositForBasket(basketId: string, fallbackCouponId?: string | null): Promise<void> {
+  const { data } = await adminClient().rpc("release_deposit_hold", { p_basket_id: basketId });
+  const couponId = (typeof data === "string" && data) || fallbackCouponId || null;
+  if (couponId) {
+    await stripe()
+      .coupons.del(couponId)
+      .catch(() => {});
+  }
+}
+
+/** Releases a pending_payment table booking hold immediately when its Stripe Checkout session expires. */
+export async function expireBookingSession(bookingId: string): Promise<void> {
+  const b = await bookingById(bookingId);
+  if (!b || b.status !== "pending_payment") return;
+  await adminClient().rpc("close_booking", {
+    p_booking_id: b.id,
+    p_status: "cancelled",
+    p_refunded_pence: 0,
+    p_note: "Checkout session expired",
+  });
 }
