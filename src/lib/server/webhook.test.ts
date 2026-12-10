@@ -46,4 +46,21 @@ describe("Stripe webhook", () => {
     expect(await handleStripeWebhook(other, sign(other), { secret: SECRET, constructEvent, fulfil })).toEqual({ status: 200, message: "Ignored" });
     expect(fulfil).not.toHaveBeenCalled();
   });
+
+  it("releases expired checkout sessions when onSessionExpired is provided", async () => {
+    const expired = JSON.stringify({
+      id: "evt_exp",
+      object: "event",
+      type: "checkout.session.expired",
+      data: { object: { id: "cs_exp_1", object: "checkout.session", metadata: { basket_id: "b1", deposit_coupon_id: "cpn_1" } } },
+    });
+    const fulfil = vi.fn();
+    const onSessionExpired = vi.fn().mockResolvedValue(undefined);
+    expect(await handleStripeWebhook(expired, sign(expired), { secret: SECRET, constructEvent, fulfil, onSessionExpired })).toEqual({
+      status: 200,
+      message: "Expired session released",
+    });
+    expect(onSessionExpired).toHaveBeenCalledWith(expect.objectContaining({ id: "cs_exp_1" }));
+    expect(fulfil).not.toHaveBeenCalled();
+  });
 });
