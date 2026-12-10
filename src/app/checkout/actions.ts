@@ -12,7 +12,7 @@ import { orderingOpen } from "@/lib/server/ordering";
 import { staffTestActive } from "@/lib/server/staff-test";
 import { paymentsConfigured, stripe } from "@/lib/server/stripe";
 import { deliverySlots, milesText } from "@/lib/delivery";
-import { depositForTable } from "@/lib/server/bookings";
+import { claimDepositForTable, depositForTable, recordDepositCoupon, releaseDepositForBasket } from "@/lib/server/bookings";
 import { quoteForAddress } from "@/lib/server/delivery";
 import { formatPence } from "@/lib/money";
 import { allowServerAction } from "@/lib/server/rate-limit";
@@ -84,7 +84,6 @@ export async function startCheckout(input: StartCheckoutInput): Promise<StartChe
     if (!getOpenStatus(menu.hours, now).isOpen) return { ok: false, error: "We're closed right now, so we can't take table orders." };
     tableId = table.id;
     tableNumber = String(table.number);
-    deposit = await depositForTable(table.id, basket.subtotalPence, now).catch(() => null);
   } else if (input.orderType === "delivery") {
     if (basket.subtotalPence < menu.deliveryMinPence) return { ok: false, error: `Delivery needs at least ${formatPence(menu.deliveryMinPence)} of food.` };
     const slot = deliverySlots(menu.hours, now).find((s) => s.iso === input.pickupAt);
@@ -105,45 +104,25 @@ export async function startCheckout(input: StartCheckoutInput): Promise<StartChe
     return { ok: false, error: "To book a table, use Book a table. To order now, choose Collect, Table or Delivery." };
   }
 
-  // Save the basket on the server so the order is built from our data, not the browser's.
-  const { data: savedBasket, error: basketError } = await db
-    .from("baskets")
-    .insert({
-      shop_id: shop.id,
-      device_token: randomBytes(16).toString("hex"),
-      order_type: input.orderType,
-      dining_table_id: tableId,
-      ...(delivery
-        ? {
-            delivery_address: delivery.label,
-            delivery_postcode: delivery.postcode,
-            delivery_latitude: delivery.latitude,
-            delivery_longitude: delivery.longitude,
-            delivery_distance_miles: delivery.miles,
-            delivery_fee_pence: delivery.feePence,
-            delivery_note: delivery.note || null,
-          }
-        : {}),
-    })
-    .select("id")
-    .single();
-  if (basketError || !savedBasket) return { ok: false, error: "Could not save your basket. Please try again." };
-
+  // Save the basket atomically on the server (and lazily prune >24h abandoned baskets).
   const lines = parseLines(input.lines);
-  const { data: itemRows } = await db.from("items").select("id, code").eq("shop_id", shop.id).in("code", lines.map((l) => l.itemCode));
-  const itemId = new Map((itemRows ?? []).map((r) => [r.code, r.id]));
-  for (const line of lines) {
-    const { data: bl, error } = await db
-      .from("basket_lines")
-      .insert({ basket_id: savedBasket.id, item_id: itemId.get(line.itemCode), quantity: line.quantity })
-      .select("id")
-      .single();
-    if (error || !bl) return { ok: false, error: "Could not save your basket. Please try again." };
-    const options = Object.values(line.choices).flatMap((picked) => Object.entries(picked).map(([optionId, count]) => ({ basket_line_id: bl.id, option_id: optionId, count })));
-    if (options.length > 0) {
-      const { error: optError } = await db.from("basket_line_options").insert(options);
-      if (optError) return { ok: false, error: "Could not save your basket. Please try again." };
-    }
+  const rpcLines = lines.map((line) => ({
+    itemCode: line.itemCode,
+    quantity: line.quantity,
+    options: Object.values(line.choices).flatMap((picked) => Object.entries(picked).map(([optionId, count]) => ({ optionId, count }))),
+  }));
+  const { data: savedBasketId, error: basketError } = await db.rpc("create_checkout_basket", {
+    p_shop_id: shop.id,
+    p_device_token: randomBytes(16).toString("hex"),
+    p_order_type: input.orderType,
+    p_dining_table_id: tableId,
+    p_delivery: delivery,
+    p_lines: rpcLines,
+  });
+  if (basketError || typeof savedBasketId !== "string") return { ok: false, error: "Could not save your basket. Please try again." };
+
+  if (tableId) {
+    deposit = await claimDepositForTable(tableId, savedBasketId, basket.subtotalPence).catch(() => null);
   }
 
   // A signed-in customer: checked with Supabase, never trusted from the browser.
@@ -155,27 +134,33 @@ export async function startCheckout(input: StartCheckoutInput): Promise<StartChe
 
   const h = await headers();
   const origin = siteOriginFromHeaders(h);
-  const metadata = {
-    basket_id: savedBasket.id,
-    order_type: input.orderType,
-    pickup_at: pickupAt ?? "",
-    table_number: tableNumber,
-    name: details.name.trim(),
-    phone,
-    email: details.email.trim(),
-    deposit_booking_id: deposit?.bookingId ?? "",
-    deposit_credit_pence: deposit ? String(deposit.creditPence) : "",
-    staff_test: staffTest ? "1" : "",
-    account_user_id: accountUserId,
-    save_address: accountUserId && delivery && input.saveAddress ? "1" : "",
-  };
+  let couponId: string | null = null;
   try {
     // A table booking's deposit comes off once, as a one-off Stripe discount.
     const coupon = deposit
       ? await stripe().coupons.create({ amount_off: deposit.creditPence, currency: "gbp", duration: "once", max_redemptions: 1, name: "Booking deposit" })
       : null;
+    couponId = coupon?.id ?? null;
+    if (deposit && couponId) await recordDepositCoupon(deposit.bookingId, savedBasketId, couponId).catch(() => {});
+
+    const metadata = {
+      basket_id: savedBasketId,
+      order_type: input.orderType,
+      pickup_at: pickupAt ?? "",
+      table_number: tableNumber,
+      name: details.name.trim(),
+      phone,
+      email: details.email.trim(),
+      deposit_booking_id: deposit?.bookingId ?? "",
+      deposit_credit_pence: deposit ? String(deposit.creditPence) : "",
+      deposit_coupon_id: couponId ?? "",
+      staff_test: staffTest ? "1" : "",
+      account_user_id: accountUserId,
+      save_address: accountUserId && delivery && input.saveAddress ? "1" : "",
+    };
+
     const session = await stripe().checkout.sessions.create({
-      ...(coupon ? { discounts: [{ coupon: coupon.id }] } : {}),
+      ...(couponId ? { discounts: [{ coupon: couponId }] } : {}),
       mode: "payment",
       line_items: [
         ...stripeLineItems(basket),
@@ -184,16 +169,17 @@ export async function startCheckout(input: StartCheckoutInput): Promise<StartChe
           : []),
       ],
       customer_email: metadata.email || undefined,
-      client_reference_id: savedBasket.id,
+      client_reference_id: savedBasketId,
       metadata,
-      payment_intent_data: { metadata: { basket_id: savedBasket.id }, description: staffTest ? "The Jacket Club SR1 order (STAFF TEST)" : "The Jacket Club SR1 order" },
+      payment_intent_data: { metadata: { basket_id: savedBasketId }, description: staffTest ? "The Jacket Club SR1 order (STAFF TEST)" : "The Jacket Club SR1 order" },
       success_url: `${origin}/order/confirmed?session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${origin}/checkout?cancelled=1`,
       expires_at: Math.floor(Date.now() / 1000) + 30 * 60,
     });
-    if (!session.url) return { ok: false, error: "Could not open the payment page." };
+    if (!session.url) throw new Error("no url");
     return { ok: true, url: session.url };
   } catch {
+    if (deposit || couponId) await releaseDepositForBasket(savedBasketId, couponId).catch(() => {});
     return { ok: false, error: "Could not open the payment page. Please try again." };
   }
 }
