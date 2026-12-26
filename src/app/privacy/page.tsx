@@ -69,6 +69,13 @@ export default function PrivacyPage() {
         </li>
       </ul>
 
+      <ul>
+        <li>
+          <strong>To count visits and improve the website</strong>: only if you accept on the cookie question. You can change your mind at any time. See{" "}
+          <Link href="/cookies">cookies and storage</Link>.
+        </li>
+      </ul>
+
       <h2>Who we share it with</h2>
       <p>We use these providers to run the service. They act on our instructions and must keep your information safe:</p>
       <ul>
@@ -92,6 +99,9 @@ export default function PrivacyPage() {
         </li>
         <li>
           <strong>Cloudflare</strong>: checks the sign-in form isn&apos;t being used by a robot.
+        </li>
+        <li>
+          <strong>PostHog</strong>: counts visits, only if you accept, with the information stored in the EU.
         </li>
       </ul>
       <p>
