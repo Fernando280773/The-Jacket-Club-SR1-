@@ -5,15 +5,18 @@
  * - Nothing loads and nothing is sent until the visitor presses Accept (UK PECR / UK GDPR).
  * - Customer pages only: never staff screens, accounts, or pages whose address holds a private token.
  * - Only the events listed here are sent, and never a name, phone number, email, address or order number.
- * - Off completely until NEXT_PUBLIC_POSTHOG_KEY is set (a public value, needed at build time).
+ * - On for the live site only. NEXT_PUBLIC_POSTHOG_KEY=off (needs a rebuild) turns it off, with the cookie question.
  *
  * Pure module: used by the browser code and the tests.
  */
 export const POSTHOG_HOST = "https://eu.i.posthog.com";
 
-/** The project key, or null when it is missing or isn't a PostHog project key (e.g. a personal key pasted by mistake). */
-export function analyticsKey(raw: string | undefined): string | null {
-  const key = (raw ?? "").trim();
+// The live PostHog project key. A public value: it only lets a browser send events, like the Sentry DSN.
+const LIVE_KEY = "phc_CKUwHoGRfS6md4vqFRWz6f7uewwJ3ctahANR7K4845rY";
+
+/** The project key to use, or null for off. A setting wins over the live key; anything that isn't a project key means off. */
+export function analyticsKey(setting: string | undefined, env: string | undefined): string | null {
+  const key = (setting ?? "").trim() || (env === "production" ? LIVE_KEY : "");
   return /^phc_[A-Za-z0-9]{20,80}$/.test(key) ? key : null;
 }
 

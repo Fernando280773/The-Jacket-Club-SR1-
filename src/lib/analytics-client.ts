@@ -3,7 +3,7 @@
 import type { PostHog } from "posthog-js/dist/module.slim.no-external";
 import { analyticsKey, cleanEvent, CONSENT_KEY, isAnalyticsPath, parseConsent, POSTHOG_HOST, serialiseConsent, type AnalyticsEvent, type Consent } from "./analytics";
 
-const KEY = analyticsKey(process.env.NEXT_PUBLIC_POSTHOG_KEY);
+const KEY = analyticsKey(process.env.NEXT_PUBLIC_POSTHOG_KEY, process.env.NEXT_PUBLIC_VERCEL_ENV);
 export const analyticsOn = KEY !== null;
 
 const CHANGED = "jc:analytics-choice";

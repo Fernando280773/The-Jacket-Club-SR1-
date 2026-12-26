@@ -5,11 +5,14 @@ const HOST = "www.thejacketclubsr1.com";
 const SITE = `https://${HOST}`;
 
 describe("analytics", () => {
-  it("is off unless a PostHog project key is set", () => {
-    expect(analyticsKey(undefined)).toBeNull();
-    expect(analyticsKey("")).toBeNull();
-    expect(analyticsKey("phx_abcdefghijklmnopqrstuvwxyz")).toBeNull();
-    expect(analyticsKey(" phc_abcdefghijklmnopqrstuvwxyz ")).toBe("phc_abcdefghijklmnopqrstuvwxyz");
+  it("is on for the live site only, and a setting can change or stop it", () => {
+    for (const env of [undefined, "", "preview"]) expect(analyticsKey(undefined, env)).toBeNull();
+    expect(analyticsKey(undefined, "production")).toMatch(/^phc_/);
+    expect(analyticsKey("", "production")).toMatch(/^phc_/);
+    expect(analyticsKey("off", "production")).toBeNull();
+    // A private personal key must never reach the browser.
+    expect(analyticsKey("phx_abcdefghijklmnopqrstuvwxyz", "production")).toBeNull();
+    expect(analyticsKey(" phc_abcdefghijklmnopqrstuvwxyz ", undefined)).toBe("phc_abcdefghijklmnopqrstuvwxyz");
   });
 
   it("covers customer pages, never staff, account or private-link pages", () => {
