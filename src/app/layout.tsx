@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
+import { AnalyticsConsent } from "@/components/AnalyticsConsent";
 import { SiteFooter } from "@/components/SiteFooter";
 import "./globals.css";
 
@@ -23,6 +24,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="en-GB">
       <body className={`${display.variable} ${body.variable} antialiased`}>
+        <AnalyticsConsent />
         {children}
         <SiteFooter />
       </body>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { track } from "@/lib/analytics-client";
 import type { MenuItem, OptionGroup } from "@/lib/menu";
 import { formatPence } from "@/lib/money";
 import { checkChoices, lineAllergens, MAX_QUANTITY, unitPricePence, type Choices } from "@/lib/pricing";
@@ -143,6 +144,7 @@ export function ItemSheet({ item }: { item: MenuItem }) {
       return;
     }
     basket.addLine(item.code, choices, quantity);
+    track("add_to_basket", { item: item.code, quantity });
     close();
   };
 

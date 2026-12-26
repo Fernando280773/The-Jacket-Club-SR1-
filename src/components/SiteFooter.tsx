@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { COMPANY, LEGAL_PAGES } from "@/lib/company";
+import { CookieSettingsButton } from "./AnalyticsConsent";
 
 const STAFF_PAGES = ["/kitchen", "/admin", "/driver"];
 
@@ -18,6 +19,7 @@ export function SiteFooter() {
             {p.label}
           </Link>
         ))}
+        <CookieSettingsButton />
         <a href={`mailto:${COMPANY.email}`} className="text-club-green underline">
           {COMPANY.email}
         </a>

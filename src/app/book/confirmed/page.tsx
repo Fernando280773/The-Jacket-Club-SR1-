@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { headers } from "next/headers";
+import { TrackOnView } from "@/components/TrackOnView";
 import { BookingSummary } from "@/components/BookingSummary";
 import { confirmBookingSession, sendBookingEmailOnce } from "@/lib/server/bookings";
 import { siteOriginFromHeaders } from "@/lib/server/site-origin";
@@ -38,6 +39,7 @@ export default async function BookingConfirmedPage({ searchParams }: { searchPar
 
   return (
     <main className="mx-auto flex max-w-xl flex-col gap-5 px-4 py-8 text-center">
+      <TrackOnView event="booking_completed" />
       <p className="text-4xl" aria-hidden="true">
         ✓
       </p>

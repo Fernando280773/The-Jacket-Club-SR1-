@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { formatPence } from "@/lib/money";
 import { headers } from "next/headers";
+import { TrackOnView } from "@/components/TrackOnView";
 import { RememberOrder } from "@/components/YourOrderBar";
 import { fulfilSession } from "@/lib/server/fulfil";
 import { orderById } from "@/lib/server/orders";
@@ -45,6 +46,7 @@ export default async function OrderConfirmedPage({ searchParams }: { searchParam
   return (
     <main className="mx-auto max-w-xl px-4 py-8">
       <ClearBasket />
+      <TrackOnView event="order_completed" />
       {order && <RememberOrder token={order.access_token} number={order.number} />}
       <div className="flex flex-col items-center gap-2 text-center">
         <p className="text-4xl" aria-hidden="true">
