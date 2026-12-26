@@ -7,7 +7,11 @@ test.skip(!process.env.NEXT_PUBLIC_POSTHOG_KEY, "built without an analytics key"
 async function watch(page: Page) {
   const sent: string[] = [];
   // PostHog ignores automated browsers; look like a normal one.
-  await page.addInitScript(() => Object.defineProperty(Navigator.prototype, "webdriver", { get: () => false }));
+  await page.addInitScript(() => {
+    Object.defineProperty(Navigator.prototype, "webdriver", { get: () => false });
+    // Headless Chrome also names itself here, whatever the user agent says.
+    if ("userAgentData" in Navigator.prototype) Object.defineProperty(Navigator.prototype, "userAgentData", { get: () => undefined });
+  });
   await page.route(/posthog\.com/, async (route) => {
     const body = route.request().postDataBuffer();
     if (body) sent.push(body[0] === 0x1f && body[1] === 0x8b ? gunzipSync(body).toString() : body.toString());
