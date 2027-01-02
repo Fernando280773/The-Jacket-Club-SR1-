@@ -3,10 +3,12 @@ import Link from "next/link";
 import { BasketBar } from "@/components/BasketBar";
 import { BasketProvider } from "@/components/BasketProvider";
 import { CategoryTabs } from "@/components/CategoryTabs";
+import { HomeBanner } from "@/components/HomeBanner";
 import { FavouriteCard, ItemCard } from "@/components/ItemCard";
 import { OpenStatus } from "@/components/OpenStatus";
 import { OrderTypes } from "@/components/OrderTypes";
 import { YourOrderBar } from "@/components/YourOrderBar";
+import { showHomeBanner } from "@/lib/banner";
 import { getMenu } from "@/lib/menu";
 import { isBeforeOpeningDay } from "@/lib/opening";
 
@@ -31,6 +33,7 @@ export default async function MenuPage() {
   }
 
   const { menu } = result;
+  const firstCategory = menu.categories[0]?.slug;
   return (
     <BasketProvider menu={menu}>
     <main className="mx-auto max-w-xl px-4 pb-28">
@@ -56,6 +59,10 @@ export default async function MenuPage() {
           Account
         </Link>
       </header>
+
+      {showHomeBanner(process.env) && (
+        <HomeBanner orderHref={menu.acceptingOrders && firstCategory ? `#${firstCategory}` : null} />
+      )}
 
       <OrderTypes />
 
